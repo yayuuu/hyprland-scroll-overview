@@ -2506,9 +2506,11 @@ CDropIndicator::SDropAnchor CScrollOverview::dropAnchorAtOverviewCursorOnWorkspa
         if (ANCHORCOLIDX < 0 || ORIGINALCOLIDX < 0 || ANCHORCOLIDX == ORIGINALCOLIDX)
             return false;
 
-        const bool ANCHORPREVIOUS = ANCHORCOLIDX < ORIGINALCOLIDX;
-        if ((ANCHORPREVIOUS && ANCHORCOLIDX + 1 != ORIGINALCOLIDX) || (!ANCHORPREVIOUS && ORIGINALCOLIDX + 1 != ANCHORCOLIDX))
+        if (std::abs(ANCHORCOLIDX - ORIGINALCOLIDX) != 1)
             return false;
+
+        const bool REVERSED       = ALGO->m_scrollingData->controller->isReversed();
+        const bool ANCHORPREVIOUS = REVERSED ? (ANCHORCOLIDX > ORIGINALCOLIDX) : (ANCHORCOLIDX < ORIGINALCOLIDX);
 
         if (PRIMARYHORIZONTAL)
             return (ANCHORPREVIOUS && direction == "r") || (!ANCHORPREVIOUS && direction == "l");
@@ -3199,7 +3201,8 @@ void CScrollOverview::updateScrollingPan() {
     const auto DELTA       = ALGO->m_scrollingData->controller->isPrimaryHorizontal() ? DELTAGLOBAL.x : DELTAGLOBAL.y;
 
     if (std::abs(DELTA) > 0.01F) {
-        const double OFFSET = ALGO->m_scrollingData->controller->getOffset() - DELTA;
+        const bool   REVERSED = ALGO->m_scrollingData->controller->isReversed();
+        const double OFFSET   = ALGO->m_scrollingData->controller->getOffset() + (REVERSED ? DELTA : -DELTA);
         ALGO->m_scrollingData->controller->setOffset(OFFSET);
         ALGO->m_scrollingData->lockedCameraOffset = OFFSET;
         ALGO->m_scrollingData->recalculate(true);
