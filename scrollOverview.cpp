@@ -906,7 +906,9 @@ static bool moveOverviewScrollingTargetToWorkspaceEdge(const SP<Layout::ITarget>
     const auto SRC_COL_WIDTH = SRC_COL->getColumnWidth();
     SRC_COL->remove(target);
 
-    const int64_t INSERT_AFTER = side < 0 ? -1 : sc<int64_t>(ALGO->m_scrollingData->columns.size()) - 1;
+    const bool    REVERSED     = ALGO->m_scrollingData->controller && ALGO->m_scrollingData->controller->isReversed();
+    const bool    INSERT_FIRST = REVERSED ? side > 0 : side < 0;
+    const int64_t INSERT_AFTER = INSERT_FIRST ? -1 : sc<int64_t>(ALGO->m_scrollingData->columns.size()) - 1;
     const auto    NEW_COL      = ALGO->m_scrollingData->add(INSERT_AFTER, SRC_COL_WIDTH);
     NEW_COL->add(TDATA);
     ALGO->m_scrollingData->centerOrFitCol(NEW_COL);
@@ -946,7 +948,8 @@ static bool moveOverviewScrollingTargetNextToWindow(const SP<Layout::ITarget>& t
         if (ANCHOR_COL_IDX < 0)
             return false;
 
-        const bool    INSERT_BEFORE = direction == "l" || direction == "u";
+        const bool    REVERSED      = ALGO->m_scrollingData->controller && ALGO->m_scrollingData->controller->isReversed();
+        const bool    INSERT_BEFORE = REVERSED ? (direction == "r" || direction == "d") : (direction == "l" || direction == "u");
         const int64_t INSERT_AFTER  = INSERT_BEFORE ? ANCHOR_COL_IDX - 1 : ANCHOR_COL_IDX;
         const auto    NEW_COL      = ALGO->m_scrollingData->add(INSERT_AFTER, SRC_COL_WIDTH);
         NEW_COL->add(TDATA);
