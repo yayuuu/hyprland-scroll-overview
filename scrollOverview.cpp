@@ -371,9 +371,43 @@ static CBox getOverviewBox(CBox box, PHLMONITOR monitor, float scale, const Vect
     return box;
 }
 
+// Blend from the normal work area to the full monitor: 1 when the overview is fully open at its
+// configured scale, 0 at scale 1 (normal layout / end of close), and smooth in between.
+static float overviewIgnoreReservedBlend(PHLMONITOR monitor, float overviewScale) {
+    if (!monitor || !ScrollOverview::Config::getIgnoreReservedArea(monitor))
+        return 0.F;
+
+    const auto CONFIGUREDSCALE = ScrollOverview::Config::getScale(monitor);
+    if (CONFIGUREDSCALE >= 1.F - 0.001F)
+        return 0.F;
+
+    return std::clamp((1.F - overviewScale) / (1.F - CONFIGUREDSCALE), 0.F, 1.F);
+}
+
+// Map a monitor-relative logical box from the area the workspace actually uses (the work area,
+// unless ignore_reserved_area is set) onto the whole monitor. With reserved space ignored, the
+// work area is stretched to the full monitor so previews don't leave an empty strip where the
+// bar/dock reserves space. The blend fades that stretch during the overview open/close animation.
+static CBox overviewMonitorRelativeBox(CBox box, PHLMONITOR monitor, float blend) {
+    blend = std::clamp(blend, 0.F, 1.F);
+    if (!monitor || blend <= 0.F || !ScrollOverview::Config::getIgnoreReservedArea(monitor))
+        return box;
+
+    const auto WORKBOX = monitor->logicalBoxMinusReserved();
+    if (WORKBOX.w <= 0.0 || WORKBOX.h <= 0.0)
+        return box;
+
+    const auto OFFSET = WORKBOX.pos() - monitor->m_position;
+    const auto FACTOR = Vector2D{monitor->m_size.x / WORKBOX.w, monitor->m_size.y / WORKBOX.h};
+    const auto MAPPED = CBox{(box.pos() - OFFSET) * FACTOR, box.size() * FACTOR};
+
+    return {box.pos() + (MAPPED.pos() - box.pos()) * blend, box.size() + (MAPPED.size() - box.size()) * blend};
+}
+
 static CBox getOverviewGlobalBox(CBox globalBox, PHLMONITOR monitor, float scale, const Vector2D& viewOffset, float offset, ScrollOverview::Config::ELayout layout,
                                  bool round = true) {
-    return getOverviewBox({globalBox.pos() - monitor->m_position, globalBox.size()}, monitor, scale, viewOffset, offset, layout, round);
+    const CBox RELATIVE = {globalBox.pos() - monitor->m_position, globalBox.size()};
+    return getOverviewBox(overviewMonitorRelativeBox(RELATIVE, monitor, overviewIgnoreReservedBlend(monitor, scale)), monitor, scale, viewOffset, offset, layout, round);
 }
 
 static CBox getOverviewWindowBox(const PHLWINDOW& window, PHLMONITOR monitor, float scale, const Vector2D& viewOffset, float offset, ScrollOverview::Config::ELayout layout,
@@ -626,15 +660,18 @@ static CBox getPinnedFloatingOverviewWindowBox(PHLMONITOR monitor, const PHLWIND
         return {};
     }
 
-    const auto MONITORSCALE = monitor->m_scale;
-    const auto WINDOWSIZE   = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT) * MONITORSCALE;
+    const auto MONITORSCALE  = monitor->m_scale;
+    const auto PROGRESS      = std::clamp(animationProgress, 0.F, 1.F);
+    const auto WINDOWLOGICAL = overviewMonitorRelativeBox(
+        {window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - monitor->m_position, window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)}, monitor, PROGRESS);
+    const auto WINDOWSIZE = WINDOWLOGICAL.size() * MONITORSCALE;
     if (WINDOWSIZE.x <= 0 || WINDOWSIZE.y <= 0) {
         if (renderScale)
             *renderScale = 1.F;
         return {};
     }
 
-    const CBox WINDOWBOX = {(window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - monitor->m_position) * MONITORSCALE, WINDOWSIZE};
+    const CBox WINDOWBOX = {WINDOWLOGICAL.pos() * MONITORSCALE, WINDOWSIZE};
     const auto MONITORW  = sc<float>(monitor->m_size.x * MONITORSCALE);
     const auto MONITORH  = sc<float>(monitor->m_size.y * MONITORSCALE);
 
@@ -661,18 +698,19 @@ static CBox getPinnedFloatingOverviewWindowBox(PHLMONITOR monitor, const PHLWIND
 
     const auto FULLBOX = monitor->logicalBox();
     const auto WORKBOX = monitor->logicalBoxMinusReserved();
+    // With reserved space ignored, fade the real reserved margins back in as the overview closes.
+    const auto RESERVEDFADE = ScrollOverview::Config::getIgnoreReservedArea(monitor) ? 1.F - PROGRESS : 1.F;
 
-    const float RESERVEDLEFT   = std::max(0.F, sc<float>(WORKBOX.x - FULLBOX.x)) * MONITORSCALE;
-    const float RESERVEDTOP    = std::max(0.F, sc<float>(WORKBOX.y - FULLBOX.y)) * MONITORSCALE;
-    const float RESERVEDRIGHT  = std::max(0.F, sc<float>((FULLBOX.x + FULLBOX.width) - (WORKBOX.x + WORKBOX.width))) * MONITORSCALE;
-    const float RESERVEDBOTTOM = std::max(0.F, sc<float>((FULLBOX.y + FULLBOX.height) - (WORKBOX.y + WORKBOX.height))) * MONITORSCALE;
+    const float RESERVEDLEFT   = std::max(0.F, sc<float>(WORKBOX.x - FULLBOX.x)) * MONITORSCALE * RESERVEDFADE;
+    const float RESERVEDTOP    = std::max(0.F, sc<float>(WORKBOX.y - FULLBOX.y)) * MONITORSCALE * RESERVEDFADE;
+    const float RESERVEDRIGHT  = std::max(0.F, sc<float>((FULLBOX.x + FULLBOX.width) - (WORKBOX.x + WORKBOX.width))) * MONITORSCALE * RESERVEDFADE;
+    const float RESERVEDBOTTOM = std::max(0.F, sc<float>((FULLBOX.y + FULLBOX.height) - (WORKBOX.y + WORKBOX.height))) * MONITORSCALE * RESERVEDFADE;
 
     const auto WORKSPACEGAP       = sc<float>(ScrollOverview::Config::getWorkspaceGap(monitor)) * MONITORSCALE;
     const auto RESERVEDWIDTH      = RIGHT ? RESERVEDRIGHT : RESERVEDLEFT;
     const auto CALCULATEDWIDTH    = std::max(1.F, sc<float>((MONITORW - MONITORW * targetOverviewScale) / 2.F - 2.F * WORKSPACEGAP - RESERVEDWIDTH));
     const auto CALCULATEDSCALE    = CALCULATEDWIDTH / sc<float>(WINDOWSIZE.x);
     const auto WINDOWRENDERSCALE  = std::min(1.F, std::max(CALCULATEDSCALE, targetOverviewScale));
-    const auto PROGRESS           = std::clamp(animationProgress, 0.F, 1.F);
     const auto CURRENTRENDERSCALE = 1.F + (WINDOWRENDERSCALE - 1.F) * PROGRESS;
     const auto TARGETWIDTH       = sc<float>(WINDOWSIZE.x) * CURRENTRENDERSCALE;
     const auto TARGETHEIGHT      = sc<float>(WINDOWSIZE.y) * CURRENTRENDERSCALE;
@@ -865,7 +903,7 @@ static CBox getOverviewWorkspaceUsableBox(const PHLWORKSPACE& workspace, PHLMONI
 
     if (const auto ALGO = overviewScrollingAlgorithmForWorkspace(workspace); ALGO && ALGO->m_scrollingData && ALGO->m_scrollingData->controller) {
         const auto USABLE = ALGO->usableArea();
-        return getOverviewBox(USABLE, monitor, scale, viewOffset, offset, layout);
+        return getOverviewBox(overviewMonitorRelativeBox(USABLE, monitor, overviewIgnoreReservedBlend(monitor, scale)), monitor, scale, viewOffset, offset, layout);
     }
 
     if (!workspace->space())
@@ -876,7 +914,7 @@ static CBox getOverviewWorkspaceUsableBox(const PHLWORKSPACE& workspace, PHLMONI
     USABLE.w = std::max(USABLE.w, 1.0);
     USABLE.h = std::max(USABLE.h, 1.0);
 
-    return getOverviewBox(USABLE, monitor, scale, viewOffset, offset, layout);
+    return getOverviewBox(overviewMonitorRelativeBox(USABLE, monitor, overviewIgnoreReservedBlend(monitor, scale)), monitor, scale, viewOffset, offset, layout);
 }
 
 static double clampOverviewScrollingOffset(Layout::Tiled::CScrollingAlgorithm* algo, double offset) {
@@ -2224,8 +2262,11 @@ void CScrollOverview::updateWorkspaceOverflow() {
             if (!shouldShowOverviewWindow(window) || window->isFloating())
                 continue;
 
-            const auto POS  = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - MONITOR->m_position;
-            const auto SIZE = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+            const auto MAPPED = overviewMonitorRelativeBox(
+                {window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - MONITOR->m_position, window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)}, MONITOR,
+                overviewIgnoreReservedBlend(MONITOR, scale->value()));
+            const auto POS  = MAPPED.pos();
+            const auto SIZE = MAPPED.size();
             // Windows hidden under a fullscreen window can get sentinel geometry like -2x-2.
             if (SIZE.x <= 0 || SIZE.y <= 0)
                 continue;
@@ -5288,22 +5329,52 @@ void CScrollOverview::dismissTransient() {
     if (closing && !closeRemovalPending) {
         setClosing(false);
         closeApplied = false;
+        closeTargetWorkspace.reset();
+        closeActivateSelection = false;
+        closeMode = ECloseMode::COMMIT_SELECTION;
     }
 
     close(ECloseMode::PRESERVE_MONITOR_STATE);
+}
+
+void CScrollOverview::commitCloseSelection() {
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return;
+
+    closeOnWindow = getOverviewWindowToShow(closeOnWindow.lock());
+    const auto FINALWINDOW    = closeOnWindow.lock();
+    const auto FINALWORKSPACE = FINALWINDOW ? FINALWINDOW->m_workspace : closeTargetWorkspace.lock();
+
+    if (closeMode == ECloseMode::PRESERVE_MONITOR_STATE)
+        return;
+
+    if (FINALWINDOW) {
+        if (FINALWORKSPACE && FINALWORKSPACE != MONITOR->m_activeWorkspace)
+            changeOverviewWorkspace(MONITOR, FINALWORKSPACE);
+
+        if (closeActivateSelection)
+            Desktop::focusState()->fullWindowFocus(FINALWINDOW, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
+        return;
+    }
+
+    if (FINALWORKSPACE && FINALWORKSPACE != MONITOR->m_activeWorkspace)
+        changeOverviewWorkspace(MONITOR, FINALWORKSPACE);
 }
 
 void CScrollOverview::close(ECloseMode mode) {
     if (closeApplied)
         return;
     closeApplied = true;
+    closeMode = mode;
 
     const bool PRESERVEMONITORSTATE = mode == ECloseMode::PRESERVE_MONITOR_STATE;
-    const bool ACTIVATESELECTION    = !PRESERVEMONITORSTATE && activeScrollOverview().get() == this;
+    closeActivateSelection          = !PRESERVEMONITORSTATE && activeScrollOverview().get() == this;
     const auto MONITOR              = pMonitor.lock();
     // DPMS/output replacement may leave an overview referring to a monitor
     // that no longer exists. Retire it without touching workspace state.
     if (!MONITOR) {
+        closeTargetWorkspace.reset();
         closing = true;
         closeRemovalPending = true;
         scheduleCloseRemoval();
@@ -5312,6 +5383,7 @@ void CScrollOverview::close(ECloseMode mode) {
     const auto SELECTEDWORKSPACE    = PRESERVEMONITORSTATE ?
         (MONITOR ? MONITOR->m_activeWorkspace : PHLWORKSPACE{}) :
         (viewportCurrentWorkspace < images.size() && images[viewportCurrentWorkspace] ? images[viewportCurrentWorkspace]->pWorkspace : PHLWORKSPACE{});
+    closeTargetWorkspace = SELECTEDWORKSPACE;
 
     if (PRESERVEMONITORSTATE) {
         closeOnWindow.reset();
@@ -5329,14 +5401,17 @@ void CScrollOverview::close(ECloseMode mode) {
         *scale = 1.F;
 
         if (!ScrollOverview::Config::getValue<int>("animations:enabled")) {
+            commitCloseSelection();
             forceWorkspaceWindowsDecoRecalc(finalWorkspace ? finalWorkspace : pMonitor->m_activeWorkspace);
             damage();
         }
 
         closeRemovalPending = true;
         scale->setCallbackOnEnd([this](auto) {
-            if (!dragCancelledAwaitingRelease)
-                scheduleCloseRemoval();
+            if (dragCancelledAwaitingRelease || !closing)
+                return;
+            commitCloseSelection();
+            scheduleCloseRemoval();
         });
     };
 
@@ -5364,14 +5439,7 @@ void CScrollOverview::close(ECloseMode mode) {
         }
 
         if (sourceIdx < images.size() && targetIdx < images.size()) {
-            if (FINALWORKSPACE != pMonitor->m_activeWorkspace)
-                changeOverviewWorkspace(pMonitor.lock(), FINALWORKSPACE);
-
-            if (ACTIVATESELECTION)
-                Desktop::focusState()->fullWindowFocus(closeOnWindow.lock(), Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
-
-            startedOn                = FINALWORKSPACE;
-            viewportCurrentWorkspace = targetIdx;
+            closeTargetWorkspace = FINALWORKSPACE;
 
             const auto FINALPITCH = getWorkspaceLogicalPitch(pMonitor.lock(), 1.F, layout);
             viewOffset->setValueAndWarp(axisOffsetVector(workspaceOverviewLogicalOffset(sourceIdx, targetIdx, FINALPITCH), layout));
@@ -5397,9 +5465,6 @@ void CScrollOverview::close(ECloseMode mode) {
             *viewOffset = axisOffsetVector(workspaceOverviewLogicalOffset(workspaceIdx, ACTIVEIDX, FINALPITCH), layout);
             break;
         }
-
-        if (SELECTEDWORKSPACE && SELECTEDWORKSPACE != pMonitor->m_activeWorkspace)
-            changeOverviewWorkspace(pMonitor.lock(), SELECTEDWORKSPACE);
     } else if (closeOnWindow == Desktop::focusState()->window() && closeOnWindow->m_workspace == pMonitor->m_activeWorkspace) {
         if (!focusSyncedFromWorkspaceKey.empty()) {
             const auto ACTIVEIDX   = activeWorkspaceIndex();
@@ -5416,12 +5481,7 @@ void CScrollOverview::close(ECloseMode mode) {
 
         *viewOffset = Vector2D{};
     } else {
-
-        if (closeOnWindow->m_workspace != pMonitor->m_activeWorkspace)
-            changeOverviewWorkspace(pMonitor.lock(), closeOnWindow->m_workspace);
-
-        if (ACTIVATESELECTION)
-            Desktop::focusState()->fullWindowFocus(closeOnWindow.lock(), Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
+        closeTargetWorkspace = closeOnWindow->m_workspace;
 
         const auto ACTIVEIDX = activeWorkspaceIndex();
         const auto FINALPITCH = getWorkspaceLogicalPitch(pMonitor.lock(), 1.F, layout);
@@ -5445,7 +5505,7 @@ void CScrollOverview::close(ECloseMode mode) {
     focusSyncedFromWorkspaceKey.clear();
 
     const auto FINALWINDOW    = getOverviewWindowToShow(closeOnWindow.lock());
-    const auto FINALWORKSPACE = FINALWINDOW ? FINALWINDOW->m_workspace : SELECTEDWORKSPACE;
+    const auto FINALWORKSPACE = FINALWINDOW ? FINALWINDOW->m_workspace : closeTargetWorkspace.lock();
     finishClose(FINALWORKSPACE, FINALWINDOW);
 }
 
@@ -5462,8 +5522,12 @@ void CScrollOverview::reopen() {
         wl_event_source_remove(closeRemovalIdle);
         closeRemovalIdle = nullptr;
     }
-    closeApplied        = false;
-    closeRemovalPending = false;
+    closeApplied           = false;
+    closeRemovalPending    = false;
+    closeTargetWorkspace.reset();
+    closeActivateSelection = false;
+    closeMode              = ECloseMode::COMMIT_SELECTION;
+    focusSyncedFromWorkspaceID = WORKSPACE_INVALID;
     setClosing(false);
 
     // When all monitors were closing, the shared state may still belong to a
@@ -5482,6 +5546,7 @@ void CScrollOverview::reopen() {
         keyboardKeyHook.reset();
     activateSubmapIfConfigured();
     emitFullscreenVisibilityState(Desktop::focusState()->window(), true);
+    *viewOffset = Vector2D{};
     *scale = ScrollOverview::Config::getScale(pMonitor.lock());
     damage();
 }
