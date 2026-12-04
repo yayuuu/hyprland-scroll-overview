@@ -1,12 +1,12 @@
 Normally ScrollOverview draws each workspace card at the full monitor size, while Hyprland places windows inside the monitor's work area. If a bar, dock, or other layer-shell surface reserves space, that area shows up as an empty strip in the preview.
 
-With `ignore_reserved_area = true`, the overview maps the work area onto the whole monitor while it is open:
+`ignore_reserved_area` defaults to `true`, so the overview maps the work area onto the whole monitor while it is open. Set it to `false` to keep the reserved strip visible in the overview:
 
 ```lua
 hl.config({
     plugin = {
         scrolloverview = {
-            ignore_reserved_area = true,
+            ignore_reserved_area = false,
         },
     },
 })
@@ -17,7 +17,7 @@ Or in Hyprlang:
 ```ini
 plugin {
     scrolloverview {
-        ignore_reserved_area = true
+        ignore_reserved_area = false
     }
 }
 ```

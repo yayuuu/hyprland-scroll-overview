@@ -42,7 +42,7 @@ plugin {
         layout = vertical # vertical, horizontal, or auto (per-monitor orientation)
         wallpaper = 2 # 0: global only, 1: per-workspace only, 2: both
         blur = true # blur only the main overview wallpaper
-        ignore_reserved_area = false # stretch the work area to the whole monitor while the overview is open
+        ignore_reserved_area = true # stretch the work area to the whole monitor while the overview is open
 
         shadow {
             enabled = true
@@ -68,7 +68,7 @@ hl.config({
             layout = "vertical", -- vertical, horizontal, or auto (per-monitor orientation)
             wallpaper = 2, -- 0: global only, 1: per-workspace only, 2: both
             blur = true, -- blur only the main overview wallpaper
-            ignore_reserved_area = false, -- stretch the work area to the whole monitor while the overview is open
+            ignore_reserved_area = true, -- stretch the work area to the whole monitor while the overview is open
 
             shadow = {
                 enabled = true,
@@ -84,7 +84,7 @@ hl.bind("SUPER + g", function()
 end)
 ```
 
-Set `ignore_reserved_area = true` when a bar or dock reserves monitor space: the overview maps the work area onto the whole monitor, so window previews fill the card instead of leaving an empty strip. Your normal Hyprland layout is unchanged. It defaults to `false`.
+`ignore_reserved_area` defaults to `true`: when a bar or dock reserves monitor space, the overview maps the work area onto the whole monitor so window previews fill the card instead of leaving an empty strip. Your normal Hyprland layout is unchanged. Set it to `false` to keep the reserved strip visible in the overview.
 
 Set `cross_monitor_drag = true` to drag windows between monitors through ScrollOverview and adopt Hyprland move drags when another overview is open. It defaults to `false`. Native adoption uses Hyprland internals; if unavailable, overview-origin cross-monitor dragging still works.
 

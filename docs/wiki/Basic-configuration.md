@@ -13,7 +13,7 @@ hl.config({
             layout = "vertical", -- vertical, horizontal, or auto (per-monitor orientation)
             wallpaper = 2, -- 0: global only, 1: per-workspace only, 2: both
             blur = true, -- blur only the main overview wallpaper
-            ignore_reserved_area = false, -- stretch the work area to the whole monitor while the overview is open
+            ignore_reserved_area = true, -- stretch the work area to the whole monitor while the overview is open
 
             shadow = {
                 enabled = true,
@@ -40,7 +40,7 @@ end)
 | cross_monitor_drag | bool | enable cross-monitor overview dragging and Hyprland move-drag adoption; does not affect `open all`, `toggle all`, or manually opened overviews | `false` |
 | wallpaper | int | wallpaper mode: `0` global only, `1` per-workspace only, `2` both | `0` |
 | blur | bool | blur the main overview wallpaper without blurring workspace wallpapers | `false` |
-| ignore_reserved_area | bool | stretch the work area to the whole monitor while the overview is open, hiding reserved bars/docks | `false` |
+| ignore_reserved_area | bool | stretch the work area to the whole monitor while the overview is open, hiding reserved bars/docks | `true` |
 | input | structure | input configuration subcategory; accepts a structure containing the properties listed below | see below |
 | shadow | structure | shadow configuration subcategory; accepts a structure containing the properties listed below | see below |
 
