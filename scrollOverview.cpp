@@ -5085,22 +5085,52 @@ void CScrollOverview::dismissTransient() {
     if (closing && !closeRemovalPending) {
         setClosing(false);
         closeApplied = false;
+        closeTargetWorkspace.reset();
+        closeActivateSelection = false;
+        closeMode = ECloseMode::COMMIT_SELECTION;
     }
 
     close(ECloseMode::PRESERVE_MONITOR_STATE);
+}
+
+void CScrollOverview::commitCloseSelection() {
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return;
+
+    closeOnWindow = getOverviewWindowToShow(closeOnWindow.lock());
+    const auto FINALWINDOW    = closeOnWindow.lock();
+    const auto FINALWORKSPACE = FINALWINDOW ? FINALWINDOW->m_workspace : closeTargetWorkspace.lock();
+
+    if (closeMode == ECloseMode::PRESERVE_MONITOR_STATE)
+        return;
+
+    if (FINALWINDOW) {
+        if (FINALWORKSPACE && FINALWORKSPACE != MONITOR->m_activeWorkspace)
+            MONITOR->changeWorkspace(FINALWORKSPACE, false, true, true);
+
+        if (closeActivateSelection)
+            Desktop::focusState()->fullWindowFocus(FINALWINDOW, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
+        return;
+    }
+
+    if (FINALWORKSPACE && FINALWORKSPACE != MONITOR->m_activeWorkspace)
+        MONITOR->changeWorkspace(FINALWORKSPACE, false, true, true);
 }
 
 void CScrollOverview::close(ECloseMode mode) {
     if (closeApplied)
         return;
     closeApplied = true;
+    closeMode = mode;
 
     const bool PRESERVEMONITORSTATE = mode == ECloseMode::PRESERVE_MONITOR_STATE;
-    const bool ACTIVATESELECTION    = !PRESERVEMONITORSTATE && activeScrollOverview().get() == this;
+    closeActivateSelection          = !PRESERVEMONITORSTATE && activeScrollOverview().get() == this;
     const auto MONITOR              = pMonitor.lock();
     // DPMS/output replacement may leave an overview referring to a monitor
     // that no longer exists. Retire it without touching workspace state.
     if (!MONITOR) {
+        closeTargetWorkspace.reset();
         closing = true;
         closeRemovalPending = true;
         scheduleCloseRemoval();
@@ -5109,6 +5139,7 @@ void CScrollOverview::close(ECloseMode mode) {
     const auto SELECTEDWORKSPACE    = PRESERVEMONITORSTATE ?
         (MONITOR ? MONITOR->m_activeWorkspace : PHLWORKSPACE{}) :
         (viewportCurrentWorkspace < images.size() && images[viewportCurrentWorkspace] ? images[viewportCurrentWorkspace]->pWorkspace : PHLWORKSPACE{});
+    closeTargetWorkspace = SELECTEDWORKSPACE;
 
     if (PRESERVEMONITORSTATE) {
         closeOnWindow.reset();
@@ -5126,14 +5157,17 @@ void CScrollOverview::close(ECloseMode mode) {
         *scale = 1.F;
 
         if (!ScrollOverview::Config::getValue<int>("animations:enabled")) {
+            commitCloseSelection();
             forceWorkspaceWindowsDecoRecalc(finalWorkspace ? finalWorkspace : pMonitor->m_activeWorkspace);
             damage();
         }
 
         closeRemovalPending = true;
         scale->setCallbackOnEnd([this](auto) {
-            if (!dragCancelledAwaitingRelease)
-                scheduleCloseRemoval();
+            if (dragCancelledAwaitingRelease || !closing)
+                return;
+            commitCloseSelection();
+            scheduleCloseRemoval();
         });
     };
 
@@ -5161,14 +5195,7 @@ void CScrollOverview::close(ECloseMode mode) {
         }
 
         if (sourceIdx < images.size() && targetIdx < images.size()) {
-            if (FINALWORKSPACE != pMonitor->m_activeWorkspace)
-                pMonitor->changeWorkspace(FINALWORKSPACE, false, true, true);
-
-            if (ACTIVATESELECTION)
-                Desktop::focusState()->fullWindowFocus(closeOnWindow.lock(), Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
-
-            startedOn                = FINALWORKSPACE;
-            viewportCurrentWorkspace = targetIdx;
+            closeTargetWorkspace = FINALWORKSPACE;
 
             const auto FINALPITCH = getWorkspaceLogicalPitch(pMonitor.lock(), 1.F, layout);
             viewOffset->setValueAndWarp(axisOffsetVector(workspaceOverviewLogicalOffset(sourceIdx, targetIdx, FINALPITCH), layout));
@@ -5194,9 +5221,6 @@ void CScrollOverview::close(ECloseMode mode) {
             *viewOffset = axisOffsetVector(workspaceOverviewLogicalOffset(workspaceIdx, ACTIVEIDX, FINALPITCH), layout);
             break;
         }
-
-        if (SELECTEDWORKSPACE && SELECTEDWORKSPACE != pMonitor->m_activeWorkspace)
-            pMonitor->changeWorkspace(SELECTEDWORKSPACE, false, true, true);
     } else if (closeOnWindow == Desktop::focusState()->window() && closeOnWindow->m_workspace == pMonitor->m_activeWorkspace) {
         if (focusSyncedFromWorkspaceID != WORKSPACE_INVALID) {
             const auto ACTIVEIDX   = activeWorkspaceIndex();
@@ -5213,12 +5237,7 @@ void CScrollOverview::close(ECloseMode mode) {
 
         *viewOffset = Vector2D{};
     } else {
-
-        if (closeOnWindow->m_workspace != pMonitor->m_activeWorkspace)
-            pMonitor->changeWorkspace(closeOnWindow->m_workspace, false, true, true);
-
-        if (ACTIVATESELECTION)
-            Desktop::focusState()->fullWindowFocus(closeOnWindow.lock(), Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
+        closeTargetWorkspace = closeOnWindow->m_workspace;
 
         const auto ACTIVEIDX = activeWorkspaceIndex();
         const auto FINALPITCH = getWorkspaceLogicalPitch(pMonitor.lock(), 1.F, layout);
@@ -5242,7 +5261,7 @@ void CScrollOverview::close(ECloseMode mode) {
     focusSyncedFromWorkspaceID = WORKSPACE_INVALID;
 
     const auto FINALWINDOW    = getOverviewWindowToShow(closeOnWindow.lock());
-    const auto FINALWORKSPACE = FINALWINDOW ? FINALWINDOW->m_workspace : SELECTEDWORKSPACE;
+    const auto FINALWORKSPACE = FINALWINDOW ? FINALWINDOW->m_workspace : closeTargetWorkspace.lock();
     finishClose(FINALWORKSPACE, FINALWINDOW);
 }
 
@@ -5259,8 +5278,12 @@ void CScrollOverview::reopen() {
         wl_event_source_remove(closeRemovalIdle);
         closeRemovalIdle = nullptr;
     }
-    closeApplied        = false;
-    closeRemovalPending = false;
+    closeApplied           = false;
+    closeRemovalPending    = false;
+    closeTargetWorkspace.reset();
+    closeActivateSelection = false;
+    closeMode              = ECloseMode::COMMIT_SELECTION;
+    focusSyncedFromWorkspaceID = WORKSPACE_INVALID;
     setClosing(false);
 
     // When all monitors were closing, the shared state may still belong to a
@@ -5278,6 +5301,7 @@ void CScrollOverview::reopen() {
         keyboardKeyHook.reset();
     activateSubmapIfConfigured();
     emitFullscreenVisibilityState(Desktop::focusState()->window(), true);
+    *viewOffset = Vector2D{};
     *scale = ScrollOverview::Config::getScale(pMonitor.lock());
     damage();
 }
