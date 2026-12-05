@@ -5527,7 +5527,7 @@ void CScrollOverview::reopen() {
     closeTargetWorkspace.reset();
     closeActivateSelection = false;
     closeMode              = ECloseMode::COMMIT_SELECTION;
-    focusSyncedFromWorkspaceID = WORKSPACE_INVALID;
+    focusSyncedFromWorkspaceKey.clear();
     setClosing(false);
 
     // When all monitors were closing, the shared state may still belong to a
