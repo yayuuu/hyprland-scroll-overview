@@ -27,7 +27,7 @@ namespace {
 
 ScrollOverview::Config::TGestureRegistrar g_gestureRegistrar   = nullptr;
 
-using TMonitorValues = std::unordered_map<std::string, UP<::Config::Lua::ILuaConfigValue>>;
+using TMonitorValues = std::unordered_map<std::string, SP<::Config::Lua::ILuaConfigValue>>;
 std::unordered_map<std::string, TMonitorValues> g_monitorValues;
 std::unordered_map<std::string, SP<::Config::Values::IValue>> g_configDefinitions;
 CHyprSignalListener g_configPreReloadHook;

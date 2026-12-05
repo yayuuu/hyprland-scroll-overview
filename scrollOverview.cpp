@@ -100,7 +100,7 @@ static bool changeOverviewWorkspace(const PHLMONITOR& monitor, const PHLWORKSPAC
 
     const bool FOCUSED = Desktop::focusState()->monitor() == monitor;
 
-    monitor->changeWorkspace(workspace, false, true, true);
+    monitor->changeWorkspace(workspace, sc<Monitor::eWorkspaceChangeProps>(Monitor::WORKSPACE_CHANGE_NO_MOUSE_MOVE | Monitor::WORKSPACE_CHANGE_NO_FOCUS));
 
     if (!FOCUSED || monitor->m_activeWorkspace != workspace)
         return true;
@@ -3494,9 +3494,10 @@ void CScrollOverview::endWindowDrag() {
     const auto DROPACTIVEWORKSPACEBEFOREDROP = DROPMONITOR ? DROPMONITOR->m_activeWorkspace : PHLWORKSPACE{};
     const auto RESTOREACTIVEWORKSPACE = [&]() {
         if (MONITOR && ACTIVEWORKSPACEBEFOREDROP && MONITOR->m_activeWorkspace != ACTIVEWORKSPACEBEFOREDROP)
-            MONITOR->changeWorkspace(ACTIVEWORKSPACEBEFOREDROP, false, true, true);
+            MONITOR->changeWorkspace(ACTIVEWORKSPACEBEFOREDROP, sc<Monitor::eWorkspaceChangeProps>(Monitor::WORKSPACE_CHANGE_NO_MOUSE_MOVE | Monitor::WORKSPACE_CHANGE_NO_FOCUS));
         if (DROPMONITOR && DROPMONITOR != MONITOR && DROPACTIVEWORKSPACEBEFOREDROP && DROPMONITOR->m_activeWorkspace != DROPACTIVEWORKSPACEBEFOREDROP)
-            DROPMONITOR->changeWorkspace(DROPACTIVEWORKSPACEBEFOREDROP, false, true, true);
+            DROPMONITOR->changeWorkspace(DROPACTIVEWORKSPACEBEFOREDROP,
+                                         sc<Monitor::eWorkspaceChangeProps>(Monitor::WORKSPACE_CHANGE_NO_MOUSE_MOVE | Monitor::WORKSPACE_CHANGE_NO_FOCUS));
     };
     const auto RESTOREVIEWPORTWORKSPACE = [&]() {
         if (!ACTIVEWORKSPACEBEFOREDROP)
