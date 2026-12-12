@@ -7,6 +7,7 @@
 - [Advanced configuration](Advanced-configuration.md)
   - [Wallpaper layers](Wallpaper-layers.md)
   - [Per-monitor configuration](Per-monitor-configuration.md)
+  - [Reserved space](Reserved-space.md)
   - [Dynamic workspaces](Dynamic-workspaces.md)
   - [ALT + Tab overview](ALT-Tab-overview.md)
   - [Toggle scroll direction](Toggle-scroll-direction.md)

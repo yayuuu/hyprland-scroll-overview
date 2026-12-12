@@ -119,6 +119,7 @@ EScrollAction getHorizontalScrollAction(ELayout layout, PHLMONITOR monitor);
 int           getWallpaperMode(PHLMONITOR monitor);
 EWallpaperLayer getWallpaperLayer(PHLMONITOR monitor);
 bool          getBlur(PHLMONITOR monitor);
+bool          getIgnoreReservedArea(PHLMONITOR monitor);
 ::Config::CCssGapData getCssGapData(const std::string& name);
 int          getShadowEnabled(PHLMONITOR monitor);
 int          getShadowRange(PHLMONITOR monitor);

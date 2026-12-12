@@ -13,6 +13,7 @@ hl.config({
             layout = "vertical", -- vertical, horizontal, or auto (per-monitor orientation)
             wallpaper = 2, -- 0: global only, 1: per-workspace only, 2: both
             blur = true, -- blur only the main overview wallpaper
+            ignore_reserved_area = false, -- stretch the work area to the whole monitor while the overview is open
 
             shadow = {
                 enabled = true,
@@ -41,6 +42,7 @@ end)
 | wallpaper | int | wallpaper mode: `0` global only, `1` per-workspace only, `2` both | `0` |
 | wallpaper_layer | string | which layer holds the wallpaper: `auto` detects a full-screen surface without an exclusive zone on `BACKGROUND` or `BOTTOM`; `background` or `bottom` restricts detection to that layer | `auto` |
 | blur | bool | blur the main overview wallpaper without blurring workspace wallpapers | `false` |
+| ignore_reserved_area | bool | stretch the work area to the whole monitor while the overview is open, hiding reserved bars/docks | `false` |
 | input | structure | input configuration subcategory; accepts a structure containing the properties listed below | see below |
 | shadow | structure | shadow configuration subcategory; accepts a structure containing the properties listed below | see below |
 
