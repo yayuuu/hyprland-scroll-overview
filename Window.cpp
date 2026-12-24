@@ -48,11 +48,11 @@ namespace {
 using GLRenderer = Render::GL::CHyprOpenGLImpl;
 using RectData = GLRenderer::SRectRenderData;
 using TextureData = GLRenderer::STextureRenderData;
-using RectFn = void (*)(GLRenderer*, Render::CRenderContext&, const CBox&, const CHyprColor&, RectData);
+using RectRefFn = void (*)(GLRenderer*, Render::CRenderContext&, const CBox&, const CHyprColor&, const RectData&);
 using TextureFn = void (*)(GLRenderer*, Render::CRenderContext&, SP<Render::ITexture>, const CBox&, TextureData);
 using ScissorFn = void (*)(GLRenderer*, Render::CRenderContext&, const CBox&, bool);
 
-CFunctionHook *rectHook = nullptr, *textureHook = nullptr, *scissorHook = nullptr;
+CFunctionHook *rectBlurHook = nullptr, *rectDamageHook = nullptr, *textureHook = nullptr, *scissorHook = nullptr;
 
 struct SDecorationTransform {
     Render::CRenderContext* context;
@@ -119,9 +119,15 @@ void drawDecoration(Render::CRenderContext& ctx, const CBox& box, Data data, Pai
     paint(transform->box(box), data);
 }
 
-void renderDecorationRect(GLRenderer* self, Render::CRenderContext& ctx, const CBox& box, const CHyprColor& color, RectData data) {
-    drawDecoration(ctx, box, std::move(data), [&](const CBox& target, RectData adjusted) {
-        reinterpret_cast<RectFn>(rectHook->m_original)(self, ctx, target, color, std::move(adjusted));
+void renderDecorationRectBlur(GLRenderer* self, Render::CRenderContext& ctx, const CBox& box, const CHyprColor& color, const RectData& data) {
+    drawDecoration(ctx, box, data, [&](const CBox& target, const RectData& adjusted) {
+        reinterpret_cast<RectRefFn>(rectBlurHook->m_original)(self, ctx, target, color, adjusted);
+    });
+}
+
+void renderDecorationRectDamage(GLRenderer* self, Render::CRenderContext& ctx, const CBox& box, const CHyprColor& color, const RectData& data) {
+    drawDecoration(ctx, box, data, [&](const CBox& target, const RectData& adjusted) {
+        reinterpret_cast<RectRefFn>(rectDamageHook->m_original)(self, ctx, target, color, adjusted);
     });
 }
 
@@ -930,14 +936,15 @@ void initDecorationRenderer() {
         if (!hook || !hook->hook())
             throw std::runtime_error(std::string{"[scrolloverview] Failed enabling decoration hook: "} + name);
     };
-    install(rectHook, "renderRect", "Render::GL::CHyprOpenGLImpl::renderRect(", reinterpret_cast<void*>(renderDecorationRect));
+    install(rectBlurHook, "renderRectWithBlurInternal", "Render::GL::CHyprOpenGLImpl::renderRectWithBlurInternal(", reinterpret_cast<void*>(renderDecorationRectBlur));
+    install(rectDamageHook, "renderRectWithDamageInternal", "Render::GL::CHyprOpenGLImpl::renderRectWithDamageInternal(", reinterpret_cast<void*>(renderDecorationRectDamage));
     install(textureHook, "renderTexture", "Render::GL::CHyprOpenGLImpl::renderTexture(", reinterpret_cast<void*>(renderDecorationTexture));
     install(scissorHook, "scissor", "Render::GL::CHyprOpenGLImpl::scissor(Render::CRenderContext&, Hyprutils::Math::CBox const&, bool)",
             reinterpret_cast<void*>(scissorDecoration));
 }
 
 void cleanupDecorationRenderer() {
-    for (auto hook : {&scissorHook, &textureHook, &rectHook}) {
+    for (auto hook : {&scissorHook, &textureHook, &rectDamageHook, &rectBlurHook}) {
         if (*hook)
             HyprlandAPI::removeFunctionHook(SCROLLOVERVIEW_HANDLE, *hook);
         *hook = nullptr;
